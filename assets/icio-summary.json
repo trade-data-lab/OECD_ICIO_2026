@@ -49,9 +49,45 @@
     },
     {
       "period": "2020-2024",
-      "stored": false,
+      "stored": true,
       "source_url": "https://webfs-sti.oecd.org/files/STI-PIE/ICIO/2026/2020-2024_EXT.zip",
-      "years": [],
+      "years": [
+        {
+          "year": 2020,
+          "rows": 5003,
+          "columns": 5577,
+          "output": 66047019.2709,
+          "value_added": 23356075.8107
+        },
+        {
+          "year": 2021,
+          "rows": 5003,
+          "columns": 5577,
+          "output": 78939366.6867,
+          "value_added": 27574215.8552
+        },
+        {
+          "year": 2022,
+          "rows": 5003,
+          "columns": 5577,
+          "output": 83285738.6398,
+          "value_added": 29011095.8542
+        },
+        {
+          "year": 2023,
+          "rows": 5003,
+          "columns": 5577,
+          "output": 82772801.176,
+          "value_added": 29359326.0041
+        },
+        {
+          "year": 2024,
+          "rows": 5003,
+          "columns": 5577,
+          "output": 84680625.5534,
+          "value_added": 30163389.9605
+        }
+      ],
       "supplement": {
         "label": "EconOther",
         "stored": false
@@ -62,7 +98,7 @@
     "Annex": false,
     "ReadMe": false
   },
-  "generated_at": "2026-12-08T12:17:57+00:00",
+  "generated_at": "2026-12-08T13:15:42+00:00",
   "econ_other": {
     "provided_files": 15,
     "stored_files": 3
