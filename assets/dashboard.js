@@ -126,7 +126,10 @@ function renderSummary(summary) {
     const files = node("td", undefined, "links");
     files.append(link("GitHub 폴더 ↗", `${folder}/${item.period}`));
     const source = oecdLink(item.source_url);
-    if (source) files.append(link("OECD ZIP ↗", source));
+    if (source) {
+      const label = new URL(source).pathname.toLowerCase().endsWith(".zip") ? "OECD ZIP ↗" : "OECD 배포 페이지 ↗";
+      files.append(link(label, source));
+    }
     row.append(rowLabel, storage, node("td", `${item.years.length} / 5년`), node("td", related), files);
     entries.push(row);
   }

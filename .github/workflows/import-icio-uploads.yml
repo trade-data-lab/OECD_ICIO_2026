@@ -1,0 +1,102 @@
+name: Import OECD ICIO browser downloads
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/import-icio-uploads.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: oecd-icio-download
+  cancel-in-progress: false
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ICIO_UPLOAD_TAG: icio-2026-source-upload
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Import the original archives from the upload draft
+        shell: bash
+        run: |
+          repo_api="repos/$GITHUB_REPOSITORY"
+          release=$(gh api "$repo_api/releases?per_page=100" \
+            | jq -c --arg tag "$ICIO_UPLOAD_TAG" '.[] | select(.tag_name == $tag and .draft)')
+          if [[ -z "$release" ]]; then
+            gh release create "$ICIO_UPLOAD_TAG" --repo "$GITHUB_REPOSITORY" --target main --draft \
+              --title "OECD ICIO 2026 확장판 원본 업로드" --notes-file - <<'NOTES'
+          OECD의 공개 페이지에서 받은 Extended ICIO 기간별 ZIP 원본을 첨부하고 **Save draft**를 눌러 주세요.
+
+          https://www.oecd.org/en/data/datasets/inter-country-input-output-tables.html
+
+          원본 파일명을 유지해 주세요. 예: 2020-2024_EXT.zip. 파일을 저장하면 Actions의 **Import OECD ICIO browser downloads**로 기간별 폴더와 대시보드에 반영할 수 있습니다.
+          NOTES
+            exit 0
+          fi
+
+          echo "Upload draft: $(jq -r .html_url <<< "$release")"
+          release_id=$(jq -r .id <<< "$release")
+          assets=$(gh api "$repo_api/releases/$release_id/assets?per_page=100")
+          temp_dir=$(mktemp -d)
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          imported=0
+
+          for period in 1995-1999 2000-2004 2005-2009 2010-2014 2015-2019 2020-2024; do
+            filename="$period"_EXT.zip
+            asset=$(jq -c --arg name "$filename" '.[] | select(.name == $name and .state == "uploaded")' <<< "$assets")
+            if [[ -z "$asset" ]]; then
+              continue
+            fi
+            asset_id=$(jq -r .id <<< "$asset")
+            expected_size=$(jq -r .size <<< "$asset")
+            expected_digest=$(jq -r '.digest // ""' <<< "$asset")
+            if [[ "$expected_digest" == sha256:* ]] && python3 - "$period" "$expected_digest" <<'PY'
+          import csv
+          import sys
+          from pathlib import Path
+          manifest = Path("data/2026_extended/SOURCE_MANIFEST.csv")
+          if manifest.exists():
+              with manifest.open(encoding="utf-8", newline="") as file:
+                  for row in csv.DictReader(file):
+                      if row["label"] == sys.argv[1] and f'sha256:{row["sha256"]}' == sys.argv[2]:
+                          paths = [Path(name) for name in row["repository_paths"].split(" | ")]
+                          if all(path.is_file() for path in paths) and sum(path.stat().st_size for path in paths) == int(row["size_bytes"]):
+                              raise SystemExit(0)
+          raise SystemExit(1)
+          PY
+            then
+              echo "$filename is already stored."
+              continue
+            fi
+            echo "Importing $filename ($expected_size bytes)"
+            gh api "$repo_api/releases/assets/$asset_id" -H "Accept: application/octet-stream" > "$temp_dir/$filename"
+            actual_size=$(stat -c %s "$temp_dir/$filename")
+            if [[ "$actual_size" != "$expected_size" ]]; then
+              echo "::error::The asset download size does not match $filename."
+              exit 1
+            fi
+            if [[ "$expected_digest" == sha256:* ]]; then
+              echo "${expected_digest#sha256:}  $temp_dir/$filename" | sha256sum -c -
+            fi
+            python3 scripts/download_icio.py --uploaded-period "$period" --local-dir "$temp_dir"
+            python3 scripts/build_dashboard_data.py
+            git add -- data/2026_extended/ assets/icio-summary.json
+            if ! git diff --cached --quiet; then
+              git commit -m "Import OECD ICIO 2026 extended data for $period"
+              git push origin HEAD:main
+            fi
+            rm -- "$temp_dir/$filename"
+            imported=$((imported + 1))
+          done
+          echo "Processed $imported new period archives. The upload draft remains available."

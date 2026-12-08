@@ -160,9 +160,9 @@ def original_name(name: str) -> str:
     return name
 
 
-def download(url: str, target: Path, local_dir: Path | None) -> str:
+def download(url: str, target: Path, local_dir: Path | None, local_filename: str | None = None) -> str:
     if local_dir:
-        filename = original_name(urlsplit(url).path)
+        filename = original_name(local_filename or urlsplit(url).path)
         shutil.copyfile(local_dir / filename, target)
         return filename
     with request(url) as response:
@@ -177,13 +177,15 @@ def download(url: str, target: Path, local_dir: Path | None) -> str:
     return filename
 
 
-def save_archive(label: str, url: str, folder: Path, local_dir: Path | None) -> dict:
+def save_archive(
+    label: str, url: str, folder: Path, local_dir: Path | None, local_filename: str | None = None
+) -> dict:
     folder.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".icio-", dir=folder) as temp_dir:
         stage = Path(temp_dir)
         raw = stage / "download"
         print(f"Reading {label} from {url}", flush=True)
-        filename = download(url, raw, local_dir)
+        filename = download(url, raw, local_dir, local_filename)
         size = raw.stat().st_size
         if not size:
             raise ValueError(f"{filename} is empty")
@@ -191,6 +193,18 @@ def save_archive(label: str, url: str, folder: Path, local_dir: Path | None) -> 
             with zipfile.ZipFile(raw) as archive:
                 if not archive.namelist() or archive.testzip() is not None:
                     raise ValueError(f"{filename} failed ZIP integrity verification")
+                if local_filename:
+                    start, end = map(int, label.split("-"))
+                    years = set(range(start, end + 1))
+                    members = (Path(name).stem for name in archive.namelist()
+                               if Path(name).suffix.lower() in {".csv", ".zip"}
+                               and not name.startswith("__MACOSX/")
+                               and "_SML" not in name.upper())
+                    found = {int(year) for name in members
+                             for year in re.findall(r"(?<!\d)(?:19|20)\d{2}(?!\d)", name)} & years
+                    if found != years:
+                        missing = ", ".join(map(str, sorted(years - found)))
+                        raise ValueError(f"{filename} does not contain files for {missing}")
         elif filename.lower().endswith(".pdf"):
             with raw.open("rb") as source:
                 if source.read(5) != b"%PDF-":
@@ -229,10 +243,27 @@ def main() -> int:
     source = parser.add_mutually_exclusive_group()
     source.add_argument("--html", type=Path, help="OECD release page saved as HTML")
     source.add_argument("--links", type=Path, help="CSV with label and source_url columns")
+    source.add_argument("--uploaded-period", choices=PERIODS, help="Import one original extended archive from a browser download")
     parser.add_argument("--local-dir", type=Path, help="Use source files already downloaded from OECD")
     args = parser.parse_args()
 
-    links = get_links(args)
+    local_filename = None
+    if args.uploaded_period:
+        if not args.local_dir:
+            parser.error("--uploaded-period requires --local-dir")
+        period = args.uploaded_period
+        local_filename = f"{period}_EXT.zip"
+        url = PAGES[0]
+        source_index = DATA_ROOT / "OECD_LINKS.csv"
+        if source_index.is_file():
+            with source_index.open(encoding="utf-8-sig", newline="") as file:
+                for row in csv.DictReader(file):
+                    if row["label"] == period and official_url(row["source_url"]):
+                        url = row["source_url"]
+                        break
+        links = {period: url}
+    else:
+        links = get_links(args)
     manifest = DATA_ROOT / "SOURCE_MANIFEST.csv"
     rows = {}
     if manifest.exists():
@@ -241,7 +272,7 @@ def main() -> int:
     errors = []
     for label, url in links.items():
         try:
-            rows[label] = save_archive(label, url, DATA_ROOT / FOLDERS[label], args.local_dir)
+            rows[label] = save_archive(label, url, DATA_ROOT / FOLDERS[label], args.local_dir, local_filename)
         except (OSError, ValueError, zipfile.BadZipFile) as error:
             errors.append(f"{label}: {error}")
     if rows:
@@ -253,7 +284,8 @@ def main() -> int:
             writer.writerows(rows[label] for label in FOLDERS if label in rows)
         pending.replace(manifest)
 
-    if missing := FOLDERS.keys() - rows.keys():
+    required = links if args.uploaded_period else FOLDERS
+    if missing := required.keys() - rows.keys():
         errors.append(f"Files still missing: {', '.join(sorted(missing))}")
     for error in errors:
         print(error, file=sys.stderr)
