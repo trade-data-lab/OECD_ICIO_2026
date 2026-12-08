@@ -1,32 +1,28 @@
 # OECD ICIO 2026 — Extended release
 
-This repository stores the OECD 2026 extended Inter-Country Input-Output (ICIO) release, grouped by the five-year periods published by OECD.
+This repository is organized around the OECD 2026 extended Inter-Country Input-Output (ICIO) release for 1995–2024. The extended tables separately identify producer groups in China and Mexico.
+
+## Files by period
+
+| Period folder | Additional download listed alongside it by OECD |
+| --- | --- |
+| [1995-1999](data/2026_extended/1995-1999/) | — |
+| [2000-2004](data/2026_extended/2000-2004/) | EconA |
+| [2005-2009](data/2026_extended/2005-2009/) | EconB |
+| [2010-2014](data/2026_extended/2010-2014/) | EconVB |
+| [2015-2019](data/2026_extended/2015-2019/) | EconZ |
+| [2020-2024](data/2026_extended/2020-2024/) | EconOther |
+
+[Annex and ReadMe](data/2026_extended/_metadata/) belong to the release as a whole.
+
+The folders identify the files to collect. A folder's README does not indicate that the source file is present. When original files are saved, `data/2026_extended/SOURCE_MANIFEST.csv` records their exact source URLs, byte sizes and SHA-256 checksums. See [download history](https://github.com/trade-data-lab/OECD_ICIO_2026/actions/workflows/download-icio.yml) for the latest run.
+
+## Acquisition
+
+The workflow reads the links from the OECD release page. If the page is unavailable to the runner, `data/2026_extended/OECD_LINKS.csv` can supply confirmed links using the columns `label,source_url`. The downloader also accepts an official release page saved as HTML (`--html`) or a directory containing the browser downloads (`--local-dir`, with the page or link CSV).
+
+The workflow uses public OECD file links and GitHub's built-in token to commit. No OECD API key is configured. Files above 90 MiB are stored in numbered parts. Run `python scripts/join_parts.py PATH_TO_FILE.part001` to reconstruct the original and compare its SHA-256 with the manifest.
 
 ## Source
 
-- OECD dataset page: https://www.oecd.org/en/data/datasets/inter-country-input-output-tables.html
-- Coverage: 1995–2024, grouped as 1995–1999, 2000–2004, 2005–2009, 2010–2014, 2015–2019, and 2020–2024.
-
-## Repository layout
-
-```
-data/2026_extended/
-├── _metadata/       # OECD Annex and ReadMe
-├── 1995-1999/
-├── 2000-2004/
-├── 2005-2009/
-├── 2010-2014/
-├── 2015-2019/
-├── 2020-2024/
-└── SOURCE_MANIFEST.csv
-```
-
-The GitHub Actions workflow reads the OECD page's 2026 extended ICIO links, downloads the source files, records source URLs and SHA-256 checksums, and commits them. Source filenames and formats are preserved. If an individual source file exceeds GitHub's 100 MB file limit, it is stored as exact binary parts and can be reassembled with `python scripts/join_parts.py`.
-
-## Access requirements
-
-The OECD files are linked from the public dataset page; no OECD API key is used. The workflow uses GitHub's repository-provided `GITHUB_TOKEN` to commit downloaded files.
-
-## Citation
-
-OECD, *Inter-Country Input-Output tables (ICIO), 2026 release (extended ICIO)*. Accessed 8 December 2026. https://www.oecd.org/en/data/datasets/inter-country-input-output-tables.html
+OECD (2026), *Inter-Country Input-Output tables, 2026 release (extended ICIO)*, [dataset page](https://www.oecd.org/en/data/datasets/inter-country-input-output-tables.html), accessed 8 December 2026. See the [OECD Terms and Conditions](https://www.oecd.org/en/about/terms-conditions.html).

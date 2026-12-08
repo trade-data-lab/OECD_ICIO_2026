@@ -1,243 +1,240 @@
 #!/usr/bin/env python3
-"""Download OECD's 2026 extended ICIO files into period folders."""
+"""Stage the original OECD 2026 extended ICIO downloads by period."""
 
 from __future__ import annotations
 
+import argparse
 import csv
 import hashlib
-import os
-import re
 import shutil
 import sys
 import tempfile
-from datetime import datetime, timezone
-from email.message import Message
+import zipfile
+from html.parser import HTMLParser
 from pathlib import Path
-from urllib.parse import unquote, urljoin, urlparse
+from urllib.parse import unquote, urljoin, urlsplit
+from urllib.request import Request, urlopen
 
-import requests
-
-SOURCE_PAGE = "https://www.oecd.org/en/data/datasets/inter-country-input-output-tables.html"
 DATA_ROOT = Path("data/2026_extended")
-MAX_GIT_FILE_BYTES = 90 * 1024 * 1024
-HEADERS = {
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
-    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-    "Accept-Language": "en-US,en;q=0.9",
-    "Referer": "https://www.oecd.org/",
+PAGES = (
+    "https://www.oecd.org/en/data/datasets/inter-country-input-output-tables.html",
+    "https://www.oecd.org/fr/data/datasets/inter-country-input-output-tables.html",
+)
+RELEASE_TITLES = {"2026 release (extended icio)", "edition 2026 (version étendue)"}
+PERIODS = ("1995-1999", "2000-2004", "2005-2009", "2010-2014", "2015-2019", "2020-2024")
+FOLDERS = {period: period for period in PERIODS} | {
+    "EconA": "2000-2004",
+    "EconB": "2005-2009",
+    "EconVB": "2010-2014",
+    "EconZ": "2015-2019",
+    "EconOther": "2020-2024",
+    "Annex": "_metadata",
+    "ReadMe": "_metadata",
 }
-PERIOD_RE = re.compile(r"(19|20)\d{2}\s*[-–]\s*(19|20)\d{2}")
-ECON_RE = re.compile(r"\bEcon(?:Other|VB|A|B|Z)\b", re.IGNORECASE)
-ECON_PERIODS = {
-    "econa": "2000-2004",
-    "econb": "2005-2009",
-    "econvb": "2010-2014",
-    "econz": "2015-2019",
-    "econother": "2020-2024",
-}
-PERIODS = {
-    "1995-1999", "2000-2004", "2005-2009",
-    "2010-2014", "2015-2019", "2020-2024",
-}
+LABELS = {label.casefold(): label for label in FOLDERS} | {"read me": "ReadMe"}
+HEADINGS = {f"h{number}" for number in range(1, 7)}
+MAX_PART_BYTES = 90 * 1024 * 1024
+MANIFEST_FIELDS = ("label", "source_url", "filename", "size_bytes", "sha256", "repository_paths")
 
 
-def clean_text(value: str) -> str:
-    return re.sub(r"\s+", " ", value or "").strip()
+def normalized(text: str) -> str:
+    return " ".join(text.split()).replace("–", "-").casefold()
 
 
-def safe_name(value: str) -> str:
-    value = unquote(value)
-    value = re.sub(r"[^A-Za-z0-9._-]+", "_", value)
-    return value.strip("._") or "download"
-
-
-def find_release_links(document: str) -> list[dict[str, str | None]]:
-    heading = re.search(
-        r"(?im)^\s*#{1,6}\s*2026 release \(extended icio\)\s*$",
-        document,
+def official_url(url: str) -> bool:
+    parsed = urlsplit(url)
+    host = parsed.hostname or ""
+    return (
+        parsed.scheme == "https" and not parsed.username and not parsed.password
+        and (host in {"oecd.org", "oe.cd"} or host.endswith(".oecd.org"))
     )
-    if heading is None:
-        raise RuntimeError("Could not find the OECD 2026 extended ICIO section in the text mirror.")
-
-    remaining = document[heading.end():]
-    next_heading = re.search(r"(?m)^\s*#{1,3}\s+\S", remaining)
-    section = remaining[:next_heading.start()] if next_heading else remaining
-
-    links = []
-    link_pattern = re.compile(r"\[([^\]]+)\]\((https?://[^)\s]+|/[^)\s]*)\)")
-    for match in link_pattern.finditer(section):
-        label = clean_text(match.group(1))
-        url = urljoin(SOURCE_PAGE, match.group(2))
-        parsed = urlparse(url)
-        if parsed.scheme != "https" or not parsed.hostname or not parsed.hostname.endswith("oecd.org"):
-            continue
-
-        lower = label.casefold()
-        period_match = PERIOD_RE.search(label)
-        econ_match = ECON_RE.search(label)
-        period = None
-        category = "data"
-        if lower.startswith("annex"):
-            category = "metadata"
-        elif lower.startswith("readme") or lower.startswith("read me"):
-            category = "metadata"
-        elif period_match:
-            period = re.sub(r"\s+", "", period_match.group(0)).replace("–", "-")
-        elif econ_match:
-            period = ECON_PERIODS.get(econ_match.group(0).casefold())
-        if period and period not in PERIODS:
-            period = None
-        if category == "data" and period is None:
-            print(f"Skipping unclassified OECD link: {label} — {url}")
-            continue
-        links.append({"label": label, "url": url, "period": period, "category": category})
-
-    unique = []
-    seen = set()
-    for link in links:
-        if link["url"] not in seen:
-            seen.add(link["url"])
-            unique.append(link)
-    if not unique:
-        raise RuntimeError("No downloadable links were found in the OECD extended ICIO section.")
-    return unique
-
-def filename_from_response(response: requests.Response, url: str, label: str) -> str:
-    disposition = response.headers.get("Content-Disposition", "")
-    if disposition:
-        message = Message()
-        message["content-disposition"] = disposition
-        filename = message.get_filename()
-        if filename:
-            return safe_name(filename)
-    name = Path(unquote(urlparse(url).path)).name
-    if not name or "." not in name:
-        name = safe_name(label) + ".bin"
-    return safe_name(name)
 
 
-def download(url: str, label: str) -> tuple[Path, str]:
-    with requests.get(url, headers=HEADERS, stream=True, timeout=(30, 300)) as response:
-        response.raise_for_status()
-        filename = filename_from_response(response, url, label)
-        fd, temp_name = tempfile.mkstemp(prefix="icio-download-")
-        os.close(fd)
-        temp_path = Path(temp_name)
-        first = True
-        with temp_path.open("wb") as output:
-            for block in response.iter_content(chunk_size=1024 * 1024):
-                if not block:
-                    continue
-                if first:
-                    first = False
-                    if block.lstrip().lower().startswith((b"<!doctype html", b"<html")):
-                        raise RuntimeError(f"OECD returned an HTML page instead of a file: {url}")
-                output.write(block)
-        if temp_path.stat().st_size == 0:
-            temp_path.unlink(missing_ok=True)
-            raise RuntimeError(f"OECD returned an empty file: {url}")
-        return temp_path, filename
+class ReleaseLinks(HTMLParser):
+    def __init__(self, page_url: str):
+        super().__init__()
+        self.page_url = page_url
+        self.release_heading = None
+        self.finished = False
+        self.heading = None
+        self.heading_text = []
+        self.anchor = None
+        self.anchor_text = []
+        self.links = {}
+
+    def handle_starttag(self, tag, attrs):
+        if tag in HEADINGS:
+            self.heading = tag
+            self.heading_text = []
+        if tag == "a" and self.release_heading and not self.finished:
+            self.anchor = dict(attrs).get("href")
+            self.anchor_text = []
+
+    def handle_data(self, text):
+        if self.heading:
+            self.heading_text.append(text)
+        if self.anchor:
+            self.anchor_text.append(text)
+
+    def handle_endtag(self, tag):
+        if tag == self.heading:
+            if self.release_heading and tag <= self.release_heading:
+                self.finished = True
+            if normalized("".join(self.heading_text)) in RELEASE_TITLES and not self.finished:
+                self.release_heading = tag
+            self.heading = None
+        if tag == "a" and self.anchor:
+            label = LABELS.get(normalized("".join(self.anchor_text)))
+            url = urljoin(self.page_url, self.anchor)
+            if label and official_url(url):
+                self.links.setdefault(label, url)
+            self.anchor = None
 
 
-def sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as source:
-        for block in iter(lambda: source.read(1024 * 1024), b""):
-            digest.update(block)
-    return digest.hexdigest()
+def links_from_page(html: str, url: str) -> dict[str, str]:
+    parser = ReleaseLinks(url)
+    parser.feed(html)
+    if missing := set(PERIODS) - parser.links.keys():
+        raise ValueError(f"2026 extended ICIO links missing for {', '.join(sorted(missing))}")
+    return parser.links
 
 
-def choose_destination(folder: Path, filename: str, label: str, digest: str) -> Path:
-    destination = folder / filename
-    if not destination.exists():
-        return destination
-    if sha256(destination) == digest:
-        return destination
-    prefix = safe_name(label)
-    destination = folder / f"{prefix}__{filename}"
-    index = 2
-    while destination.exists() and sha256(destination) != digest:
-        destination = folder / f"{prefix}_{index}__{filename}"
-        index += 1
-    return destination
+def request(url: str):
+    headers = {"User-Agent": "trade-data-lab/OECD_ICIO_2026", "Accept-Encoding": "identity"}
+    return urlopen(Request(url, headers=headers), timeout=60)
 
 
-def store_file(temp_path: Path, folder: Path, filename: str, label: str) -> list[Path]:
+def get_links(args) -> dict[str, str]:
+    if args.links:
+        with args.links.open(encoding="utf-8-sig", newline="") as file:
+            links = {row["label"].strip(): row["source_url"].strip() for row in csv.DictReader(file)}
+        if not links or any(label not in FOLDERS or not official_url(url) for label, url in links.items()):
+            raise ValueError("The link CSV must list known labels and their official OECD HTTPS links.")
+        return links
+    if args.html:
+        return links_from_page(args.html.read_text(encoding="utf-8-sig"), PAGES[0])
+
+    errors = []
+    for page in PAGES:
+        try:
+            with request(page) as response:
+                html = response.read().decode("utf-8", errors="replace")
+            return links_from_page(html, page)
+        except (OSError, ValueError) as error:
+            errors.append(f"{page}: {error}")
+    raise ValueError("Could not read OECD's published download links.\n" + "\n".join(errors))
+
+
+def original_name(name: str) -> str:
+    name = Path(unquote(name).replace("\\", "/")).name.strip()
+    if not name or name in {".", "..", "README.md", "SOURCE_MANIFEST.csv"} or name.startswith("."):
+        raise ValueError("The source did not provide a usable filename.")
+    return name
+
+
+def download(url: str, target: Path, local_dir: Path | None) -> str:
+    if local_dir:
+        filename = original_name(urlsplit(url).path)
+        shutil.copyfile(local_dir / filename, target)
+        return filename
+    with request(url) as response:
+        if response.headers.get_content_type() in {"text/html", "application/xhtml+xml"}:
+            raise ValueError("OECD returned a webpage instead of a download.")
+        filename = original_name(response.headers.get_filename() or urlsplit(response.geturl()).path)
+        with target.open("wb") as output:
+            shutil.copyfileobj(response, output, length=1024 * 1024)
+        length = response.headers.get("Content-Length")
+        if length and target.stat().st_size != int(length):
+            raise ValueError("The download size does not match OECD's response.")
+    return filename
+
+
+def save_archive(label: str, url: str, folder: Path, local_dir: Path | None) -> dict:
     folder.mkdir(parents=True, exist_ok=True)
-    original_digest = sha256(temp_path)
-    if temp_path.stat().st_size <= MAX_GIT_FILE_BYTES:
-        destination = choose_destination(folder, filename, label, original_digest)
-        if not destination.exists():
-            shutil.move(str(temp_path), destination)
-        else:
-            temp_path.unlink(missing_ok=True)
-        return [destination]
+    with tempfile.TemporaryDirectory(prefix=".icio-", dir=folder) as temp_dir:
+        stage = Path(temp_dir)
+        raw = stage / "download"
+        print(f"Reading {label} from {url}", flush=True)
+        filename = download(url, raw, local_dir)
+        size = raw.stat().st_size
+        if not size:
+            raise ValueError(f"{filename} is empty")
+        if label in PERIODS or filename.lower().endswith((".zip", ".xlsx")):
+            with zipfile.ZipFile(raw) as archive:
+                if not archive.namelist() or archive.testzip() is not None:
+                    raise ValueError(f"{filename} failed ZIP integrity verification")
+        elif filename.lower().endswith(".pdf"):
+            with raw.open("rb") as source:
+                if source.read(5) != b"%PDF-":
+                    raise ValueError(f"{filename} is not a PDF")
+        with raw.open("rb") as source:
+            checksum = hashlib.file_digest(source, "sha256").hexdigest()
 
-    # GitHub rejects individual Git blobs at 100 MB. Split only oversized
-    # downloads into exact binary pieces; join_parts.py reconstructs the source.
-    part_paths = []
-    with temp_path.open("rb") as source:
-        part_number = 1
-        while True:
-            block = source.read(MAX_GIT_FILE_BYTES)
-            if not block:
-                break
-            part_name = f"{filename}.part{part_number:03d}"
-            part_digest = hashlib.sha256(block).hexdigest()
-            destination = choose_destination(folder, part_name, label, part_digest)
+        if size <= MAX_PART_BYTES:
+            files = [(raw, folder / filename)]
+        else:
+            files = []
+            with raw.open("rb") as source:
+                part_number = 1
+                while content := source.read(MAX_PART_BYTES):
+                    part = stage / f"{filename}.part{part_number:03d}"
+                    part.write_bytes(content)
+                    files.append((part, folder / part.name))
+                    part_number += 1
+
+        for staged, destination in files:
+            if destination.exists():
+                with staged.open("rb") as candidate, destination.open("rb") as previous:
+                    if hashlib.file_digest(candidate, "sha256").digest() != hashlib.file_digest(previous, "sha256").digest():
+                        raise ValueError(f"{destination} already holds a different file")
+        for staged, destination in files:
             if not destination.exists():
-                destination.write_bytes(block)
-            part_paths.append(destination)
-            part_number += 1
-    temp_path.unlink(missing_ok=True)
-    return part_paths
+                staged.replace(destination)
+
+        print(f"Saved {label}, {size:,} bytes, SHA-256 {checksum}", flush=True)
+        return dict(label=label, source_url=url, filename=filename, size_bytes=size, sha256=checksum,
+                    repository_paths=" | ".join(dst.as_posix() for _, dst in files))
 
 
 def main() -> int:
-    # The OECD dataset page publishes 2026 extended ICIO as five-year ZIP bundles.
-    # Fetch the public file-server paths directly because the dataset page is
-    # protected by an anti-bot layer in automated runners.
-    periods = [
-        "1995-1999",
-        "2000-2004",
-        "2005-2009",
-        "2010-2014",
-        "2015-2019",
-        "2020-2024",
-    ]
-    DATA_ROOT.mkdir(parents=True, exist_ok=True)
-    manifest_rows = []
+    parser = argparse.ArgumentParser(description=__doc__)
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("--html", type=Path, help="OECD release page saved as HTML")
+    source.add_argument("--links", type=Path, help="CSV with label and source_url columns")
+    parser.add_argument("--local-dir", type=Path, help="Use source files already downloaded from OECD")
+    args = parser.parse_args()
 
-    for period in periods:
-        url = f"https://webfs-sti.oecd.org/files/STI-PIE/ICIO/2026/{period}_EXT.zip"
-        print(f"Downloading {period}: {url}", flush=True)
-        temp_path, filename = download(url, period)
-        folder = DATA_ROOT / period
-        paths = store_file(temp_path, folder, filename, period)
-        for path in paths:
-            manifest_rows.append({
-                "label": period,
-                "period": period,
-                "source_url": url,
-                "local_path": path.as_posix(),
-                "size_bytes": path.stat().st_size,
-                "sha256": sha256(path),
-                "retrieved_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-            })
-
+    links = get_links(args)
     manifest = DATA_ROOT / "SOURCE_MANIFEST.csv"
-    fields = ["label", "period", "source_url", "local_path", "size_bytes", "sha256", "retrieved_utc"]
-    with manifest.open("w", encoding="utf-8", newline="") as output:
-        writer = csv.DictWriter(output, fieldnames=fields)
-        writer.writeheader()
-        writer.writerows(manifest_rows)
-    print(f"Saved {len(manifest_rows)} file item(s) across {len(periods)} OECD periods.")
-    print(f"Manifest: {manifest}")
-    return 0
+    rows = {}
+    if manifest.exists():
+        with manifest.open(encoding="utf-8", newline="") as file:
+            rows = {row["label"]: row for row in csv.DictReader(file)}
+    errors = []
+    for label, url in links.items():
+        try:
+            rows[label] = save_archive(label, url, DATA_ROOT / FOLDERS[label], args.local_dir)
+        except (OSError, ValueError, zipfile.BadZipFile) as error:
+            errors.append(f"{label}: {error}")
+    if rows:
+        DATA_ROOT.mkdir(parents=True, exist_ok=True)
+        pending = manifest.with_suffix(".tmp")
+        with pending.open("w", encoding="utf-8", newline="") as file:
+            writer = csv.DictWriter(file, fieldnames=MANIFEST_FIELDS)
+            writer.writeheader()
+            writer.writerows(rows[label] for label in FOLDERS if label in rows)
+        pending.replace(manifest)
+
+    if missing := FOLDERS.keys() - rows.keys():
+        errors.append(f"Files still missing: {', '.join(sorted(missing))}")
+    for error in errors:
+        print(error, file=sys.stderr)
+    return int(bool(errors))
+
 
 if __name__ == "__main__":
     try:
         raise SystemExit(main())
-    except Exception as error:
-        print(f"Download failed: {error}", file=sys.stderr)
-        raise
+    except (OSError, ValueError) as error:
+        print(error, file=sys.stderr)
+        raise SystemExit(1)
