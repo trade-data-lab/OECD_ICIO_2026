@@ -194,28 +194,30 @@ def store_file(temp_path: Path, folder: Path, filename: str, label: str) -> list
 
 
 def main() -> int:
-    mirror_url = "https://r.jina.ai/http://www.oecd.org/en/data/datasets/inter-country-input-output-tables.html"
-    response = requests.get(mirror_url, headers=HEADERS, timeout=(30, 120))
-    response.raise_for_status()
-    print("MIRROR_DIAGNOSTIC_START\n" + response.text[:12000] + "\nMIRROR_DIAGNOSTIC_END", flush=True)
-    links = find_release_links(response.text)
+    # The OECD dataset page publishes 2026 extended ICIO as five-year ZIP bundles.
+    # Fetch the public file-server paths directly because the dataset page is
+    # protected by an anti-bot layer in automated runners.
+    periods = [
+        "1995-1999",
+        "2000-2004",
+        "2005-2009",
+        "2010-2014",
+        "2015-2019",
+        "2020-2024",
+    ]
     DATA_ROOT.mkdir(parents=True, exist_ok=True)
-
     manifest_rows = []
-    for item in links:
-        label = str(item["label"])
-        url = str(item["url"])
-        if item["category"] == "metadata":
-            folder = DATA_ROOT / "_metadata"
-        else:
-            folder = DATA_ROOT / str(item["period"])
-        print(f"Downloading {label}: {url}", flush=True)
-        temp_path, filename = download(url, label)
-        paths = store_file(temp_path, folder, filename, label)
+
+    for period in periods:
+        url = f"https://webfs-sti.oecd.org/files/STI-PIE/ICIO/2026/{period}_EXT.zip"
+        print(f"Downloading {period}: {url}", flush=True)
+        temp_path, filename = download(url, period)
+        folder = DATA_ROOT / period
+        paths = store_file(temp_path, folder, filename, period)
         for path in paths:
             manifest_rows.append({
-                "label": label,
-                "period": item["period"] or "",
+                "label": period,
+                "period": period,
                 "source_url": url,
                 "local_path": path.as_posix(),
                 "size_bytes": path.stat().st_size,
@@ -229,10 +231,9 @@ def main() -> int:
         writer = csv.DictWriter(output, fieldnames=fields)
         writer.writeheader()
         writer.writerows(manifest_rows)
-    print(f"Saved {len(manifest_rows)} file item(s) from {len(links)} OECD link(s).")
+    print(f"Saved {len(manifest_rows)} file item(s) across {len(periods)} OECD periods.")
     print(f"Manifest: {manifest}")
     return 0
-
 
 if __name__ == "__main__":
     try:
