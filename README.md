@@ -2,6 +2,14 @@
 
 This repository is organized around the OECD 2026 extended Inter-Country Input-Output (ICIO) release for 1995–2024. The extended tables separately identify producer groups in China and Mexico.
 
+[대시보드 열기](https://trade-data-lab.github.io/OECD_ICIO_2026/)
+
+## Dashboard
+
+The dashboard shows which periods have originals in the repository and which years have a parsed table. For each parsed year it lists the matrix dimensions and, where the relevant rows and industry columns are identifiable, OUT and VA totals in the original units.
+
+After acquiring originals, the download workflow writes `assets/icio-summary.json`. For files added manually, use **Actions → Download OECD 2026 extended ICIO → Run workflow** and select the option to update the dashboard from repository files. You can also run `python3 scripts/build_dashboard_data.py` locally and commit the generated summary. The site reads published summaries from the GitHub branch so new summaries can appear after the data workflow pushes.
+
 ## Files by period
 
 | Period folder | Additional download listed alongside it by OECD |

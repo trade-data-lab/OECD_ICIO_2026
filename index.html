@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="OECD ICIO 2026 확장판의 기간별 원본 보관 현황과 연도별 기초통계">
+  <title>OECD ICIO 2026 | 확장판 대시보드</title>
+  <link rel="stylesheet" href="./assets/dashboard.css">
+  <script src="./assets/dashboard.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main">본문으로 이동</a>
+  <header class="site-header">
+    <div class="frame header-inner">
+      <a class="wordmark" href="./">Trade Data Lab</a>
+      <nav aria-label="대시보드 메뉴">
+        <a href="#coverage">수집 현황</a>
+        <a href="#statistics">기초통계</a>
+        <a class="repo-link" href="https://github.com/trade-data-lab/OECD_ICIO_2026">GitHub 저장소 ↗</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero" aria-labelledby="dashboard-title">
+      <div class="frame hero-inner">
+        <div>
+          <p class="eyebrow">OECD · Inter-Country Input-Output Tables</p>
+          <h1 id="dashboard-title">ICIO 2026 <span>확장판</span></h1>
+          <p class="hero-copy">1995–2024년 국가 간 산업연관표의 원본 수집 현황과 연도별 기초통계입니다.</p>
+        </div>
+        <a class="source-link" href="https://www.oecd.org/en/data/datasets/inter-country-input-output-tables.html">OECD 배포 페이지 ↗</a>
+      </div>
+    </section>
+
+    <div class="frame content">
+      <p id="load-status" class="notice" role="status">저장소 데이터를 불러오는 중입니다.</p>
+      <noscript><p class="notice">집계 내용을 보려면 JavaScript를 활성화해 주세요. 기간별 폴더는 상단 GitHub 저장소에서 열 수 있습니다.</p></noscript>
+
+      <dl class="metrics" aria-label="요약">
+        <div class="metric">
+          <dt>OECD 공표 범위</dt>
+          <dd>1995–2024</dd>
+          <dd class="metric-note">5년 단위, 6개 기간</dd>
+        </div>
+        <div class="metric">
+          <dt>원본이 저장된 기간</dt>
+          <dd><span id="stored-periods">—</span> <small>/ 6</small></dd>
+          <dd class="metric-note">저장소에서 확인된 데이터 파일 기준</dd>
+        </div>
+        <div class="metric">
+          <dt>기초통계 산출 연도</dt>
+          <dd><span id="observed-years">—</span> <small>/ 30</small></dd>
+          <dd class="metric-note">읽을 수 있는 연도별 원표 기준</dd>
+        </div>
+      </dl>
+
+      <section class="panel" id="coverage" aria-labelledby="coverage-title">
+        <div class="section-heading">
+          <div>
+            <h2 id="coverage-title">기간별 수집 현황</h2>
+            <p>OECD의 5년 단위 배포 구간입니다. 기간을 선택하면 아래 통계의 범위가 바뀝니다.</p>
+          </div>
+          <p class="timestamp">집계 시각 <time id="summary-time">—</time></p>
+        </div>
+        <div class="periods" id="period-selector" role="group" aria-label="통계 기간 선택"></div>
+        <div class="table-scroll" tabindex="0" role="region" aria-label="기간별 원본 수집 현황 표">
+          <table>
+            <thead><tr><th scope="col">기간</th><th scope="col">원본 데이터</th><th scope="col">통계 연도</th><th scope="col">OECD 추가 자료</th><th scope="col">파일 보기</th></tr></thead>
+            <tbody id="period-rows">
+              <tr><td colspan="5">집계를 불러오는 중입니다.</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="panel-note" id="metadata-status">부록과 설명서의 저장 여부를 확인 중입니다.</p>
+      </section>
+
+      <section class="panel" id="statistics" aria-labelledby="statistics-title">
+        <div class="section-heading">
+          <div>
+            <h2 id="statistics-title" tabindex="-1">연도별 기초통계</h2>
+            <p id="statistics-scope" aria-live="polite">전체 기간 · 1995–2024</p>
+          </div>
+          <button type="button" class="secondary" id="reset-period" hidden>전체 기간 보기</button>
+        </div>
+        <div id="statistics-empty" class="empty-state">
+          <h3 id="statistics-empty-title">통계의 저장 여부를 확인 중입니다.</h3>
+          <p id="statistics-empty-copy">확인 결과를 불러오고 있습니다.</p>
+        </div>
+        <div class="table-scroll" id="statistics-table" tabindex="0" role="region" aria-label="연도별 기초통계 표" hidden>
+          <table>
+            <thead><tr><th scope="col">연도</th><th scope="col" class="number">데이터 행</th><th scope="col" class="number">데이터 열</th><th scope="col" class="number">총산출 (OUT)</th><th scope="col" class="number">부가가치 (VA)</th></tr></thead>
+            <tbody id="statistics-rows"></tbody>
+          </table>
+        </div>
+        <p class="panel-note" id="method-note" hidden>행·열 수는 헤더와 행 이름을 제외한 개수입니다. OUT과 VA는 원표에서 식별된 생산 산업 열만 합산하며, 값은 원표 단위로 표시합니다. ‘—’는 산출할 수 없는 값입니다.</p>
+      </section>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="frame footer-inner">
+      <p>출처 OECD, <cite>Inter-Country Input-Output Tables</cite>, 2026 extended release.</p>
+      <a href="https://github.com/trade-data-lab/OECD_ICIO_2026/actions/workflows/download-icio.yml">원본 수집 기록 ↗</a>
+    </div>
+  </footer>
+</body>
+</html>

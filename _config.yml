@@ -1,0 +1,5 @@
+title: OECD ICIO 2026 확장판
+exclude:
+  - data/2026_extended
+  - scripts
+  - README.md

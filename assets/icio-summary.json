@@ -1,0 +1,66 @@
+{
+  "periods": [
+    {
+      "period": "1995-1999",
+      "stored": false,
+      "source_url": null,
+      "years": [],
+      "supplement": null
+    },
+    {
+      "period": "2000-2004",
+      "stored": false,
+      "source_url": null,
+      "years": [],
+      "supplement": {
+        "label": "EconA",
+        "stored": false
+      }
+    },
+    {
+      "period": "2005-2009",
+      "stored": false,
+      "source_url": null,
+      "years": [],
+      "supplement": {
+        "label": "EconB",
+        "stored": false
+      }
+    },
+    {
+      "period": "2010-2014",
+      "stored": false,
+      "source_url": null,
+      "years": [],
+      "supplement": {
+        "label": "EconVB",
+        "stored": false
+      }
+    },
+    {
+      "period": "2015-2019",
+      "stored": false,
+      "source_url": null,
+      "years": [],
+      "supplement": {
+        "label": "EconZ",
+        "stored": false
+      }
+    },
+    {
+      "period": "2020-2024",
+      "stored": false,
+      "source_url": "https://webfs-sti.oecd.org/files/STI-PIE/ICIO/2026/2020-2024_EXT.zip",
+      "years": [],
+      "supplement": {
+        "label": "EconOther",
+        "stored": false
+      }
+    }
+  ],
+  "documentation": {
+    "Annex": false,
+    "ReadMe": false
+  },
+  "generated_at": "2026-12-08T10:46:32+00:00"
+}

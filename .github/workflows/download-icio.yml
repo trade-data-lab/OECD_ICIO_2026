@@ -4,10 +4,14 @@ on:
   push:
     branches: [main]
     paths:
-      - ".github/workflows/download-icio.yml"
       - "scripts/download_icio.py"
       - "data/2026_extended/OECD_LINKS.csv"
   workflow_dispatch:
+    inputs:
+      summary_only:
+        description: Update the dashboard from repository files
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -24,6 +28,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Download and verify the OECD files
         id: download
+        if: github.event_name != 'workflow_dispatch' || !inputs.summary_only
         continue-on-error: true
         run: |
           if [ -f data/2026_extended/OECD_LINKS.csv ]; then
@@ -32,16 +37,20 @@ jobs:
             python3 scripts/download_icio.py
           fi
 
-      - name: Commit verified files
+
+      - name: Build the dashboard summary
+        run: python3 scripts/build_dashboard_data.py
+
+      - name: Commit verified files and dashboard summary
         run: |
-          git add -- data/2026_extended/
+          git add -- data/2026_extended/ assets/icio-summary.json
           if git diff --cached --quiet; then
-            echo "There are no new verified files."
+            echo "The files and dashboard summary have not changed."
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -m "Store verified OECD ICIO 2026 extended files"
+          git commit -m "Update OECD ICIO files and dashboard summary"
           git push origin HEAD:main
 
       - name: Report incomplete acquisition
