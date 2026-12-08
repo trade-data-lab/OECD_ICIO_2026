@@ -53,18 +53,18 @@ def safe_name(value: str) -> str:
 
 def find_release_links(document: str) -> list[dict[str, str | None]]:
     heading = re.search(
-        r"(?im)^\\s*#{1,6}\\s*2026 release \\(extended icio\\)\\s*$",
+        r"(?im)^\s*#{1,6}\s*2026 release \(extended icio\)\s*$",
         document,
     )
     if heading is None:
         raise RuntimeError("Could not find the OECD 2026 extended ICIO section in the text mirror.")
 
     remaining = document[heading.end():]
-    next_heading = re.search(r"(?m)^\\s*#{1,3}\\s+\\S", remaining)
+    next_heading = re.search(r"(?m)^\s*#{1,3}\s+\S", remaining)
     section = remaining[:next_heading.start()] if next_heading else remaining
 
     links = []
-    link_pattern = re.compile(r"\\[([^\\]]+)\\]\\((https?://[^)\\s]+|/[^)\\s]*)\\)")
+    link_pattern = re.compile(r"\[([^\]]+)\]\((https?://[^)\s]+|/[^)\s]*)\)")
     for match in link_pattern.finditer(section):
         label = clean_text(match.group(1))
         url = urljoin(SOURCE_PAGE, match.group(2))
@@ -82,7 +82,7 @@ def find_release_links(document: str) -> list[dict[str, str | None]]:
         elif lower.startswith("readme") or lower.startswith("read me"):
             category = "metadata"
         elif period_match:
-            period = re.sub(r"\\s+", "", period_match.group(0)).replace("–", "-")
+            period = re.sub(r"\s+", "", period_match.group(0)).replace("–", "-")
         elif econ_match:
             period = ECON_PERIODS.get(econ_match.group(0).casefold())
         if period and period not in PERIODS:
