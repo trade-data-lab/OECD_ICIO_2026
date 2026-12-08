@@ -6,12 +6,15 @@ from __future__ import annotations
 import argparse
 import csv
 import hashlib
+import re
 import shutil
 import sys
 import tempfile
 import zipfile
+from html import unescape
 from html.parser import HTMLParser
 from pathlib import Path
+from urllib.error import HTTPError
 from urllib.parse import unquote, urljoin, urlsplit
 from urllib.request import Request, urlopen
 
@@ -99,9 +102,34 @@ def links_from_page(html: str, url: str) -> dict[str, str]:
     return parser.links
 
 
+def access_error(error: HTTPError) -> str:
+    details = [f"HTTP {error.code} {error.reason}"]
+    for key in ("Server", "Content-Type", "CF-Mitigated", "X-Cache", "Retry-After", "Proxy-Status"):
+        if value := error.headers.get(key):
+            details.append(f"{key}={value}")
+    if error.headers.get("WWW-Authenticate"):
+        details.append("WWW-Authenticate was present")
+    with error:
+        preview = error.read(4096).decode("utf-8", errors="replace")
+    if error.headers.get_content_type() == "text/html":
+        preview = " | ".join(
+            unescape(item) for item in re.findall(r"<(?:title|h1|h2)\b[^>]*>([^<]+)", preview, re.I)
+        )
+    preview = " ".join("".join(ch for ch in preview if ch.isprintable() or ch.isspace()).split())[:300]
+    if preview:
+        details.append(f"response: {preview}")
+    return " | ".join(details)
+
+
 def request(url: str):
     headers = {"User-Agent": "trade-data-lab/OECD_ICIO_2026", "Accept-Encoding": "identity"}
-    return urlopen(Request(url, headers=headers), timeout=60)
+    if urlsplit(url).hostname == "webfs-sti.oecd.org":
+        headers["Referer"] = PAGES[0]
+        headers["Accept"] = "application/zip, application/octet-stream, */*;q=0.8"
+    try:
+        return urlopen(Request(url, headers=headers), timeout=60)
+    except HTTPError as error:
+        raise OSError(access_error(error)) from error
 
 
 def get_links(args) -> dict[str, str]:
