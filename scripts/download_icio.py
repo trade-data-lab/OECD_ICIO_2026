@@ -16,7 +16,6 @@ from pathlib import Path
 from urllib.parse import unquote, urljoin, urlparse
 
 import requests
-from bs4 import BeautifulSoup
 
 SOURCE_PAGE = "https://www.oecd.org/en/data/datasets/inter-country-input-output-tables.html"
 DATA_ROOT = Path("data/2026_extended")
@@ -52,31 +51,23 @@ def safe_name(value: str) -> str:
     return value.strip("._") or "download"
 
 
-def find_release_links(html: str) -> list[dict[str, str | None]]:
-    soup = BeautifulSoup(html, "html.parser")
-    heading = None
-    for candidate in soup.find_all(re.compile(r"^h[1-6]$")):
-        if clean_text(candidate.get_text(" ", strip=True)).casefold() == "2026 release (extended icio)":
-            heading = candidate
-            break
+def find_release_links(document: str) -> list[dict[str, str | None]]:
+    heading = re.search(
+        r"(?im)^\\s*#{1,6}\\s*2026 release \\(extended icio\\)\\s*$",
+        document,
+    )
     if heading is None:
-        raise RuntimeError("Could not find the OECD 2026 extended ICIO section.")
+        raise RuntimeError("Could not find the OECD 2026 extended ICIO section in the text mirror.")
+
+    remaining = document[heading.end():]
+    next_heading = re.search(r"(?m)^\\s*#{1,3}\\s+\\S", remaining)
+    section = remaining[:next_heading.start()] if next_heading else remaining
 
     links = []
-    for element in heading.find_all_next(True):
-        if element.name in {"h1", "h2", "h3"} and element is not heading:
-            break
-        if element.name != "a" or not element.get("href"):
-            continue
-        label = clean_text(
-            element.get_text(" ", strip=True)
-            or element.get("aria-label")
-            or element.get("title")
-            or ""
-        )
-        if not label:
-            continue
-        url = urljoin(SOURCE_PAGE, element["href"])
+    link_pattern = re.compile(r"\\[([^\\]]+)\\]\\((https?://[^)\\s]+|/[^)\\s]*)\\)")
+    for match in link_pattern.finditer(section):
+        label = clean_text(match.group(1))
+        url = urljoin(SOURCE_PAGE, match.group(2))
         parsed = urlparse(url)
         if parsed.scheme != "https" or not parsed.hostname or not parsed.hostname.endswith("oecd.org"):
             continue
@@ -91,7 +82,7 @@ def find_release_links(html: str) -> list[dict[str, str | None]]:
         elif lower.startswith("readme") or lower.startswith("read me"):
             category = "metadata"
         elif period_match:
-            period = re.sub(r"\s+", "", period_match.group(0)).replace("–", "-")
+            period = re.sub(r"\\s+", "", period_match.group(0)).replace("–", "-")
         elif econ_match:
             period = ECON_PERIODS.get(econ_match.group(0).casefold())
         if period and period not in PERIODS:
@@ -110,7 +101,6 @@ def find_release_links(html: str) -> list[dict[str, str | None]]:
     if not unique:
         raise RuntimeError("No downloadable links were found in the OECD extended ICIO section.")
     return unique
-
 
 def filename_from_response(response: requests.Response, url: str, label: str) -> str:
     disposition = response.headers.get("Content-Disposition", "")
@@ -204,7 +194,8 @@ def store_file(temp_path: Path, folder: Path, filename: str, label: str) -> list
 
 
 def main() -> int:
-    response = requests.get(SOURCE_PAGE, headers=HEADERS, timeout=(30, 120))
+    mirror_url = "https://r.jina.ai/http://www.oecd.org/en/data/datasets/inter-country-input-output-tables.html"
+    response = requests.get(mirror_url, headers=HEADERS, timeout=(30, 120))
     response.raise_for_status()
     links = find_release_links(response.text)
     DATA_ROOT.mkdir(parents=True, exist_ok=True)
