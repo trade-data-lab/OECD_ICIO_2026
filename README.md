@@ -19,7 +19,7 @@ After acquiring originals, the download workflow writes `assets/icio-summary.jso
 | [2005-2009](data/2026_extended/2005-2009/) | EconB |
 | [2010-2014](data/2026_extended/2010-2014/) | EconVB |
 | [2015-2019](data/2026_extended/2015-2019/) | EconZ |
-| [2020-2024](data/2026_extended/2020-2024/) | EconOther |
+| [2020-2024](data/2026_extended/2020-2024/) | [EconOther RData](data/2026_extended/EconOther/) |
 
 [Annex and ReadMe](data/2026_extended/_metadata/) belong to the release as a whole.
 
@@ -34,6 +34,8 @@ The workflow uses public OECD file links and GitHub's built-in token to commit. 
 ## Upload original ZIP files downloaded in a browser
 
 If OECD serves a browser challenge to the download workflow, download the extended ZIPs from the OECD release page. Attach the original files (for example, `2020-2024_EXT.zip`) to the **OECD ICIO 2026 확장판 원본 업로드** draft in [Releases](https://github.com/trade-data-lab/OECD_ICIO_2026/releases), then save the draft. Use **Actions → Import OECD ICIO browser downloads → Run workflow** to store the uploaded archives in their period folders and refresh the dashboard. The importer verifies archive integrity and records SHA-256 checksums.
+
+The upload draft also accepts `ICIO2026econOTHER.zip` and the original EconOther `.RData` files. The [EconOther index](data/2026_extended/EconOther/FILE_INDEX.csv) records the sizes, array dimensions, SHA-256 checksums, and stored paths for the supplied set.
 
 ## Source
 

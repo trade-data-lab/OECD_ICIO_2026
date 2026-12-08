@@ -99,4 +99,11 @@ jobs:
             rm -- "$temp_dir/$filename"
             imported=$((imported + 1))
           done
+          python3 scripts/import_econother.py --release-id "$release_id"
+          python3 scripts/build_dashboard_data.py
+          git add -- data/2026_extended/EconOther/ assets/icio-summary.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Import verified OECD ICIO EconOther originals"
+            git push origin HEAD:main
+          fi
           echo "Processed $imported new period archives. The upload draft remains available."

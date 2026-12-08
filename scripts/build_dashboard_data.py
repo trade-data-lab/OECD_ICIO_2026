@@ -157,6 +157,27 @@ def summarize_period(period: str, manifest: dict, links: dict) -> dict:
     }
 
 
+def summarize_econ_other() -> dict | None:
+    folder = ROOT / DATA_ROOT / "EconOther"
+    index = folder / "FILE_INDEX.csv"
+    if not index.is_file():
+        return None
+
+    with index.open(encoding="utf-8-sig", newline="") as file:
+        entries = list(csv.DictReader(file))
+
+    stored = 0
+    for row in entries:
+        names = row["repo_parts"].split(" | ") if row["repo_parts"] else []
+        if not names or any(Path(name).name != name for name in names):
+            continue
+        files = [folder / name for name in names]
+        if all(path.is_file() for path in files) and sum(path.stat().st_size for path in files) == int(row["bytes"]):
+            stored += 1
+
+    return {"provided_files": len(entries), "stored_files": stored}
+
+
 def main() -> None:
     manifest = read_index(ROOT / DATA_ROOT / "SOURCE_MANIFEST.csv")
     links = read_index(ROOT / DATA_ROOT / "OECD_LINKS.csv")
@@ -166,6 +187,9 @@ def main() -> None:
             label: bool(original_paths(manifest.get(label, {}), label)) for label in ("Annex", "ReadMe")
         },
     }
+
+    if econ_other := summarize_econ_other():
+        summary["econ_other"] = econ_other
 
     if OUTPUT.is_file():
         previous = json.loads(OUTPUT.read_text(encoding="utf-8"))

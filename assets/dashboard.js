@@ -85,8 +85,11 @@ function renderSummary(summary) {
   const status = byId("load-status");
   status.dataset.state = saved > 0 ? "available" : "empty";
   status.textContent = saved === 0
-    ? "현재 6개 기간에 원본 파일이 저장되어 있지 않습니다. 연도별 통계는 원본이 확보되면 표시됩니다."
-    : `저장소에서 ${saved}개 기간의 원본 파일을 확인했고, ${years}개 연도의 통계를 집계했습니다.`;
+    ? "기간별 원표는 아직 저장되지 않았습니다. 연도별 통계는 원표를 확보한 뒤 표시합니다."
+    : `저장소에서 ${saved}개 기간의 원표를 확인했고, ${years}개 연도의 통계를 집계했습니다.`;
+  if (summary.econ_other?.stored_files) {
+    status.textContent += ` EconOther RData는 ${summary.econ_other.stored_files}개 저장되어 있습니다.`;
+  }
   byId("stored-periods").textContent = saved;
   byId("observed-years").textContent = years;
   const timestamp = byId("summary-time");
@@ -130,7 +133,12 @@ function renderSummary(summary) {
       const label = new URL(source).pathname.toLowerCase().endsWith(".zip") ? "OECD ZIP ↗" : "OECD 배포 페이지 ↗";
       files.append(link(label, source));
     }
-    row.append(rowLabel, storage, node("td", `${item.years.length} / 5년`), node("td", related), files);
+    const supplemental = node("td", related);
+    if (item.supplement?.label === "EconOther" && summary.econ_other) {
+      const { stored_files, provided_files } = summary.econ_other;
+      supplemental.replaceChildren(link(`EconOther · ${stored_files}/${provided_files}개`, `${folder}/EconOther`));
+    }
+    row.append(rowLabel, storage, node("td", `${item.years.length} / 5년`), supplemental, files);
     entries.push(row);
   }
   selector.replaceChildren(...cards);
