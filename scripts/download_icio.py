@@ -21,7 +21,12 @@ from bs4 import BeautifulSoup
 SOURCE_PAGE = "https://www.oecd.org/en/data/datasets/inter-country-input-output-tables.html"
 DATA_ROOT = Path("data/2026_extended")
 MAX_GIT_FILE_BYTES = 90 * 1024 * 1024
-HEADERS = {"User-Agent": "trade-data-lab/OECD_ICIO_2026 data downloader"}
+HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Accept-Language": "en-US,en;q=0.9",
+    "Referer": "https://www.oecd.org/",
+}
 PERIOD_RE = re.compile(r"(19|20)\d{2}\s*[-–]\s*(19|20)\d{2}")
 ECON_RE = re.compile(r"\bEcon(?:Other|VB|A|B|Z)\b", re.IGNORECASE)
 ECON_PERIODS = {
