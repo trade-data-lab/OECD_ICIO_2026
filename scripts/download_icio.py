@@ -197,6 +197,7 @@ def main() -> int:
     mirror_url = "https://r.jina.ai/http://www.oecd.org/en/data/datasets/inter-country-input-output-tables.html"
     response = requests.get(mirror_url, headers=HEADERS, timeout=(30, 120))
     response.raise_for_status()
+    print("MIRROR_DIAGNOSTIC_START\n" + response.text[:12000] + "\nMIRROR_DIAGNOSTIC_END", flush=True)
     links = find_release_links(response.text)
     DATA_ROOT.mkdir(parents=True, exist_ok=True)
 
